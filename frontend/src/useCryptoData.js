@@ -66,6 +66,48 @@ function sanitizeData(buffer) {
   // Sort by timestamp (ascending)
   unique.sort((a, b) => a.timestamp - b.timestamp);
 
+  // Interpolate null values to prevent gaps in the chart
+  const assets = ['BTC', 'ETH', 'SOL'];
+  
+  for (let i = 0; i < unique.length; i++) {
+    for (const asset of assets) {
+      if (unique[i][asset] === null || unique[i][asset] === undefined) {
+        // Find previous valid value
+        let prevValue = null;
+        let prevIndex = i - 1;
+        while (prevIndex >= 0 && prevValue === null) {
+          if (unique[prevIndex][asset] !== null && unique[prevIndex][asset] !== undefined) {
+            prevValue = unique[prevIndex][asset];
+          }
+          prevIndex--;
+        }
+        
+        // Find next valid value
+        let nextValue = null;
+        let nextIndex = i + 1;
+        while (nextIndex < unique.length && nextValue === null) {
+          if (unique[nextIndex][asset] !== null && unique[nextIndex][asset] !== undefined) {
+            nextValue = unique[nextIndex][asset];
+          }
+          nextIndex++;
+        }
+        
+        // Interpolate
+        if (prevValue !== null && nextValue !== null) {
+          // Linear interpolation
+          unique[i][asset] = (prevValue + nextValue) / 2;
+        } else if (prevValue !== null) {
+          // Forward fill
+          unique[i][asset] = prevValue;
+        } else if (nextValue !== null) {
+          // Backward fill
+          unique[i][asset] = nextValue;
+        }
+        // If still null, it will be handled by connectNulls in the chart
+      }
+    }
+  }
+
   return unique;
 }
 

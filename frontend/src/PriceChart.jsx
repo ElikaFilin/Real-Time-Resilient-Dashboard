@@ -79,6 +79,7 @@ export default function PriceChart({ data }) {
             strokeWidth={2}
             dot={false}
             name="Bitcoin"
+            connectNulls={true}
           />
           <Line
             type="monotone"
@@ -87,6 +88,7 @@ export default function PriceChart({ data }) {
             strokeWidth={2}
             dot={false}
             name="Ethereum"
+            connectNulls={true}
           />
           <Line
             type="monotone"
@@ -95,6 +97,7 @@ export default function PriceChart({ data }) {
             strokeWidth={2}
             dot={false}
             name="Solana"
+            connectNulls={true}
           />
         </LineChart>
       </ResponsiveContainer>

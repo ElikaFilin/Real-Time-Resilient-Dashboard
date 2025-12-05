@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
  * 1. Filters out null/undefined values
  * 2. Removes duplicates (same timestamp)
  * 3. Sorts by timestamp
+ * 4. Interpolates null values
  */
 function sanitizeData(buffer) {
   // Filter out invalid data
@@ -33,6 +34,48 @@ function sanitizeData(buffer) {
   // Sort by timestamp (ascending)
   unique.sort((a, b) => a.timestamp - b.timestamp);
 
+  // Interpolate null values to prevent gaps in the chart
+  const assets = ['BTC', 'ETH', 'SOL'];
+  
+  for (let i = 0; i < unique.length; i++) {
+    for (const asset of assets) {
+      if (unique[i][asset] === null || unique[i][asset] === undefined) {
+        // Find previous valid value
+        let prevValue = null;
+        let prevIndex = i - 1;
+        while (prevIndex >= 0 && prevValue === null) {
+          if (unique[prevIndex][asset] !== null && unique[prevIndex][asset] !== undefined) {
+            prevValue = unique[prevIndex][asset];
+          }
+          prevIndex--;
+        }
+        
+        // Find next valid value
+        let nextValue = null;
+        let nextIndex = i + 1;
+        while (nextIndex < unique.length && nextValue === null) {
+          if (unique[nextIndex][asset] !== null && unique[nextIndex][asset] !== undefined) {
+            nextValue = unique[nextIndex][asset];
+          }
+          nextIndex++;
+        }
+        
+        // Interpolate
+        if (prevValue !== null && nextValue !== null) {
+          // Linear interpolation
+          unique[i][asset] = (prevValue + nextValue) / 2;
+        } else if (prevValue !== null) {
+          // Forward fill
+          unique[i][asset] = prevValue;
+        } else if (nextValue !== null) {
+          // Backward fill
+          unique[i][asset] = nextValue;
+        }
+        // If still null, it will be handled by connectNulls in the chart
+      }
+    }
+  }
+
   return unique;
 }
 
@@ -40,15 +83,26 @@ function sanitizeData(buffer) {
  * Custom throttle function (simplified for testing)
  */
 function throttle(callback, delay) {
-  let lastRun = Date.now();
+  let lastRun = 0;
+  let timeoutId = null;
+  
   return (...args) => {
     const now = Date.now();
-    if (now - lastRun >= delay) {
+    const timeSinceLastRun = now - lastRun;
+
+    if (timeSinceLastRun >= delay) {
       lastRun = now;
       callback(...args);
-      return true;
+    } else {
+      // Schedule for later if not already scheduled
+      if (!timeoutId) {
+        timeoutId = setTimeout(() => {
+          lastRun = Date.now();
+          callback(...args);
+          timeoutId = null;
+        }, delay - timeSinceLastRun);
+      }
     }
-    return false;
   };
 }
 
@@ -124,6 +178,29 @@ describe('sanitizeData', () => {
     expect(result[1].timestamp).toBe(3);
     expect(result[2].timestamp).toBe(4);
   });
+
+  it('should interpolate null values to prevent gaps', () => {
+    const data = [
+      { timestamp: 1, BTC: 30000, ETH: 2000, SOL: 20 },
+      { timestamp: 2, BTC: null, ETH: 2010, SOL: 21 },     // BTC null - should interpolate
+      { timestamp: 3, BTC: 30200, ETH: null, SOL: 22 },    // ETH null - should interpolate
+      { timestamp: 4, BTC: 30300, ETH: 2030, SOL: null },  // SOL null - should interpolate
+    ];
+    
+    const result = sanitizeData(data);
+    
+    // Should have all 4 items
+    expect(result).toHaveLength(4);
+    
+    // BTC at timestamp 2 should be interpolated (average of 30000 and 30200)
+    expect(result[1].BTC).toBe(30100);
+    
+    // ETH at timestamp 3 should be interpolated (average of 2010 and 2030)
+    expect(result[2].ETH).toBe(2020);
+    
+    // SOL at timestamp 4 should be forward-filled from timestamp 3
+    expect(result[3].SOL).toBe(22);
+  });
 });
 
 describe('throttle', () => {
@@ -131,9 +208,8 @@ describe('throttle', () => {
     let called = 0;
     const fn = throttle(() => { called++; }, 100);
     
-    const result = fn();
+    fn();
     
-    expect(result).toBe(true);
     expect(called).toBe(1);
   });
 
@@ -142,9 +218,8 @@ describe('throttle', () => {
     const fn = throttle(() => { called++; }, 100);
     
     fn(); // First call
-    const result = fn(); // Immediate second call
+    fn(); // Immediate second call (should be scheduled, not executed immediately)
     
-    expect(result).toBe(false);
     expect(called).toBe(1);
   });
 
@@ -153,6 +228,8 @@ describe('throttle', () => {
     const fn = throttle(() => { called++; }, 50);
     
     fn(); // First call
+    
+    expect(called).toBe(1);
     
     // Wait for delay
     await new Promise(resolve => setTimeout(resolve, 60));

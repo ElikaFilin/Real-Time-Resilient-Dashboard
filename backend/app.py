@@ -2,12 +2,14 @@ import time
 import random
 import threading
 import json
+import os
 from flask import Flask
 from flask_socketio import SocketIO
 
 app = Flask(__name__)
 # Allow all origins for development simplicity
-socketio = SocketIO(app, cors_allowed_origins="*")
+# Force threading mode to avoid eventlet/gevent issues on macOS
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
 
 # Configuration
 ASSETS = ['BTC', 'ETH', 'SOL']
@@ -86,8 +88,11 @@ def handle_connect():
 def handle_disconnect():
     print('Client disconnected')
 
+
 if __name__ == '__main__':
     # Start background thread
     socketio.start_background_task(background_thread)
     
-    socketio.run(app, debug=True, port=5000)
+    # Disable reloader to prevent background thread issues
+    socketio.run(app, debug=True, use_reloader=False, port=5000)
+
