@@ -38,12 +38,17 @@ A full-stack application demonstrating real-time crypto price visualization with
    source ../venv/bin/activate
    ```
 
-3. Install dependencies:
+3. Upgrade pip to the latest version:
+   ```bash
+   python3 -m pip install --upgrade pip
+   ```
+
+4. Install dependencies:
    ```bash
    pip install -r requirements.txt
    ```
 
-4. Run the Flask server:
+5. Run the Flask server:
    ```bash
    python app.py
    ```
@@ -312,12 +317,23 @@ The AI generated the project with **outdated package versions**, missing recent 
    - Missed improved hydration error handling
    - Missed Actions and useOptimistic features
    
-2. **pip**: Used an outdated version of pip
-   - Older pip versions may have security vulnerabilities
-   - Missing performance improvements and bug fixes
-   - Could fail to resolve dependencies correctly
+2. **pip**: Used a severely outdated version of pip (21.2.4 vs 25.3 available)
+   - **Version Gap**: 21.2.4 (from August 2021) vs 25.3 (latest) - nearly 4 years behind!
+   - **Security Vulnerabilities**: Older pip versions may have known security issues
+   - **Missing Features**: Performance improvements, better dependency resolution, bug fixes
+   - **Compatibility Issues**: May fail to install newer packages or resolve dependencies correctly
+   - **Warning Noise**: Every pip command shows an upgrade warning, cluttering output
 
-**Lesson:** AI training data may be outdated. Always verify package versions against official documentation and use tools like `npm outdated` or `pip list --outdated` to check for updates.
+**Solution Applied:**
+
+Upgrade pip to the latest version:
+
+```bash
+python3 -m pip install --upgrade pip
+# Upgraded from pip 21.2.4 to pip 25.3
+```
+
+**Lesson:** AI training data may be outdated. Always verify package versions against official documentation and use tools like `npm outdated` or `pip list --outdated` to check for updates. For pip specifically, always upgrade it first when setting up a new virtual environment.
 
 ---
 
@@ -366,6 +382,215 @@ socketio = SocketIO(app, cors_allowed_origins=ALLOWED_ORIGINS)
 
 ---
 
+### **Issue #6: Unused Imports**
+
+The AI included **unused imports** in multiple files, which adds unnecessary clutter to the codebase and can confuse developers about what dependencies are actually needed.
+
+**Problems Identified:**
+
+1. **`backend/app.py`**:
+   ```python
+   import json      # Never used
+   import os        # Never used
+   import threading # Never used - Flask-SocketIO handles threading internally
+   ```
+
+2. **`backend/test_client.py`**:
+   ```python
+   import time  # Never used
+   ```
+
+**Why This Matters:**
+
+1. **Code Clarity**: Unused imports make it harder to understand what the code actually depends on
+2. **Maintenance Burden**: Developers waste time investigating whether these imports are needed
+3. **False Dependencies**: Tools that analyze dependencies may flag these as required when they're not
+4. **Best Practices**: Clean code principles dictate removing dead code, including unused imports
+
+**Solution Applied:**
+
+Removed all unused imports from the codebase:
+
+```python
+# backend/app.py - Cleaned up
+import time
+import random
+from flask import Flask
+from flask_socketio import SocketIO
+# Removed: json, os, threading
+
+# backend/test_client.py - Cleaned up
+import socketio
+# Removed: time
+```
+
+**Lesson:** AI tools often include imports "just in case" or based on common patterns, even when they're not needed for the specific implementation. Always review and clean up imports after AI-generated code. Use linters like `pylint`, `flake8`, or IDE features to detect unused imports automatically.
+
+---
+
+### **Issue #7: urllib3 v2 Incompatibility with macOS LibreSSL**
+
+The AI-generated dependencies resulted in installing **urllib3 v2.5.0**, which is incompatible with macOS's default LibreSSL, causing warnings during test execution.
+
+**Problem:**
+
+When running pytest, the following warning appears:
+
+```
+NotOpenSSLWarning: urllib3 v2 only supports OpenSSL 1.1.1+, currently 
+the 'ssl' module is compiled with 'LibreSSL 2.8.3'. 
+See: https://github.com/urllib3/urllib3/issues/3020
+```
+
+**Root Cause:**
+
+1. **macOS Default SSL**: macOS ships with LibreSSL 2.8.3 (not OpenSSL)
+2. **urllib3 v2 Requirement**: urllib3 v2.x requires OpenSSL 1.1.1+ and dropped LibreSSL support
+3. **Transitive Dependency**: urllib3 is installed as a dependency of other packages (requests, which is used by Flask/pytest)
+4. **AI Oversight**: The AI didn't pin urllib3 to a compatible version in requirements.txt
+
+**Why This Matters:**
+
+1. **Warning Noise**: Clutters test output and CI/CD logs
+2. **Potential Instability**: While it works with warnings, it's using an unsupported SSL backend
+3. **Future Breaking Changes**: urllib3 may introduce changes that completely break on LibreSSL
+4. **Platform Compatibility**: Makes the project less portable across different systems
+
+**Solution Applied:**
+
+Pin urllib3 to v1.x which supports LibreSSL:
+
+```python
+# requirements.txt - Updated
+flask
+flask-socketio
+eventlet
+pytest
+urllib3<2.0.0  # Pin to v1.x for LibreSSL compatibility on macOS
+```
+
+**Alternative Solutions:**
+
+1. **Install OpenSSL via Homebrew** (more complex, system-level change):
+   ```bash
+   brew install openssl
+   # Then reinstall Python linked against OpenSSL
+   ```
+
+2. **Use Python from python.org** (comes with OpenSSL instead of LibreSSL)
+
+3. **Suppress the warning** (not recommended - hides the issue):
+   ```python
+   import warnings
+   warnings.filterwarnings('ignore', category=NotOpenSSLWarning)
+   ```
+
+**Lesson:** AI doesn't consider platform-specific SSL implementations. Always test on the target platform and address compatibility warnings, especially for security-critical libraries like SSL/TLS handlers. Pinning dependency versions prevents unexpected breaking changes.
+
+---
+
+### **Issue #8: SOLID Principles Violations**
+
+The AI-generated `backend/app.py` **severely violated SOLID principles**, resulting in code that is difficult to test, maintain, and extend.
+
+**Problems Identified:**
+
+1. **❌ Single Responsibility Principle (SRP) - Violated**
+   
+   The `background_thread()` function has multiple responsibilities:
+   ```python
+   def background_thread():
+       # 1. Price generation logic
+       # 2. Data payload construction
+       # 3. Chaos injection orchestration
+       # 4. Message emission/broadcasting
+       # 5. Thread management
+   ```
+   
+   **Impact:** Any change to price generation, chaos logic, or emission requires modifying the same function, making it fragile and hard to test in isolation.
+
+2. **⚠️ Open/Closed Principle (OCP) - Partially Violated**
+   
+   Adding new chaos types requires modifying the `chaos_monkey()` function directly:
+   ```python
+   def chaos_monkey(data):
+       chaos_type = random.choice(['null', 'duplicate', 'out_of_order'])
+       # Adding a new type requires editing this function
+       if chaos_type == 'null':
+           # ...
+   ```
+   
+   **Impact:** No abstraction layer for extending behavior without modification.
+
+3. **❌ Liskov Substitution Principle (LSP) - Not Applicable**
+   
+   No inheritance or polymorphism is used. Chaos types are handled with conditional logic rather than polymorphic classes.
+
+4. **❌ Interface Segregation Principle (ISP) - Not Applicable**
+   
+   No interfaces or abstract base classes are defined. Functions are tightly coupled to specific implementations.
+
+5. **❌ Dependency Inversion Principle (DIP) - Violated**
+   
+   `background_thread()` directly depends on concrete implementations:
+   ```python
+   def background_thread():
+       # ...
+       socketio.emit('price_update', msg)  # Hardcoded dependency
+   ```
+   
+   **Impact:** Cannot swap out the message broker, makes unit testing difficult (requires mocking global `socketio`), and creates tight coupling.
+
+**SOLID Compliance Score: 2/10**
+
+**Solution Applied:**
+
+Refactored `app.py` to follow SOLID principles:
+
+1. **Created separate classes** for each responsibility:
+   - `Config` - Configuration management
+   - `PriceGenerator` - Price generation logic
+   - `ChaosStrategy` (ABC) - Abstract base for chaos types
+   - `NullChaos`, `DuplicateChaos`, `OutOfOrderChaos`, `NoChaos` - Concrete strategies
+   - `ChaosMonkey` - Chaos orchestration with strategy pattern
+   - `DataEmitter` - Message emission abstraction
+   - `PriceSimulator` - Main orchestrator with dependency injection
+
+2. **Applied Strategy Pattern** for chaos injection:
+   ```python
+   class ChaosStrategy(ABC):
+       @abstractmethod
+       def apply(self, data: dict) -> list[dict]:
+           pass
+   
+   class NullChaos(ChaosStrategy):
+       def apply(self, data: dict) -> list[dict]:
+           # Implementation
+   ```
+
+3. **Used Dependency Injection**:
+   ```python
+   class PriceSimulator:
+       def __init__(self, config: Config, generator: PriceGenerator, 
+                    monkey: ChaosMonkey, emitter: DataEmitter):
+           self.config = config
+           self.generator = generator
+           self.monkey = monkey
+           self.emitter = emitter
+   ```
+
+**Benefits of Refactoring:**
+
+1. ✅ **Testability**: Each class can be tested in isolation with mocked dependencies
+2. ✅ **Extensibility**: New chaos strategies can be added without modifying existing code
+3. ✅ **Maintainability**: Single Responsibility makes code easier to understand and modify
+4. ✅ **Flexibility**: Dependencies can be swapped (e.g., different emitters for testing vs production)
+5. ✅ **Reusability**: Components like `PriceGenerator` can be reused in other contexts
+
+**Lesson:** AI often generates procedural code that "works" but lacks proper object-oriented design. Always review AI-generated code for architectural quality, not just functionality. SOLID principles are essential for maintainable, professional-grade software.
+
+---
+
 ### **Lessons Learned:**
 
 1. **End-to-End Testing is Critical**: Code that "runs" isn't the same as code that "works" - both issues were only caught through comprehensive browser testing
@@ -375,14 +600,18 @@ socketio = SocketIO(app, cors_allowed_origins=ALLOWED_ORIGINS)
 5. **Dependency Hygiene**: Question every dependency - prefer custom implementations for simple utilities
 6. **Version Management**: Always verify AI-suggested package versions against latest stable releases
 7. **Security First**: AI may prioritize convenience over security - always audit security-sensitive configurations
-8. **AI Limitations**: AI tools generate syntactically correct code but may miss:
+8. **Architectural Quality**: AI generates procedural code that works but often lacks proper OOP design and SOLID principles
+9. **AI Limitations**: AI tools generate syntactically correct code but may miss:
    - Runtime platform constraints
    - UX requirements (visual gaps)
    - Production-quality data handling
    - Security best practices
    - Modern package versions
+   - Unused imports and dead code
+   - Platform-specific compatibility (SSL libraries, OS differences)
+   - Proper architectural design (SOLID principles, design patterns)
 
-This experience reinforced that AI is a powerful accelerator, but critical thinking, thorough testing, security awareness, and domain expertise are essential for production-ready code.
+This experience reinforced that AI is a powerful accelerator, but critical thinking, thorough testing, security awareness, architectural expertise, and domain knowledge are essential for production-ready code.
 
 ## 📁 Project Structure
 
